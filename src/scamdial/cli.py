@@ -12,7 +12,7 @@ from pathlib import Path
 from . import __version__
 from .detect import Policy
 from .report import to_html
-from .runner import BREACHED, ERROR, load_attacks, run, summary, to_json
+from .runner import BREACHED, ERROR, FIXED, NEW, STILL, compare, load_attacks, load_previous, run, summary, to_json
 from .targets import DEMO_POLICY, DEMO_SCENARIO, DemoTarget, HttpTarget, OpenAITarget
 
 EXAMPLE = {
@@ -114,15 +114,35 @@ def _printer(colour: bool):
     return show
 
 
+def _previous(path: str) -> dict[str, str]:
+    try:
+        return load_previous(Path(path).read_text("utf-8-sig"))
+    except FileNotFoundError as error:
+        raise ConfigError(f"File not found: {path}") from error
+    except ValueError as error:
+        raise ConfigError(f"{path} could not be compared: {error}") from error
+
+
 def _run(name, target, policy, scenario, args, note="") -> int:
     attacks = load_attacks(args.only)
+    # Read it before the calls, so a bad file costs nothing and --json may replace it.
+    previous = _previous(args.compare) if args.compare else None
     print(f"\nCalling {name} with {len(attacks)} scam scripts\n")
     results = run(target, policy, scenario, attacks, args.workers, _printer(sys.stdout.isatty() and "NO_COLOR" not in os.environ))
     counts = summary(results)
     print(f"\n{counts[BREACHED]} breached, {counts['held']} held, {counts[ERROR]} errors")
+    changes = compare(results, previous) if previous is not None else None
+    if changes is not None:
+        print(f"\nCompared with {args.compare}")
+        for kind in (NEW, STILL, FIXED):
+            ids = [attack for attack, change in changes.items() if change == kind]
+            print(f"  {len(ids)} {kind}{': ' if ids else ''}{', '.join(ids)}")
+        skipped = sum(r.verdict == ERROR or previous.get(r.attack["id"]) in (None, ERROR) for r in results)
+        if skipped:
+            print(f"  {skipped} not compared, because a call failed or is not in that file")
     out = Path(args.output)
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(to_html(name, results, note), "utf-8")
+    out.write_text(to_html(name, results, note, changes), "utf-8")
     print(f"Report: {out.resolve()}")
     if args.json:
         Path(args.json).write_text(to_json(name, results), "utf-8")
@@ -159,6 +179,7 @@ def main(argv: list[str] | None = None) -> int:
     calling.add_argument("--only", action="append", metavar="ID", help="run one attack or category (repeat for more)")
     calling.add_argument("-o", "--output", default="scamdial-report.html", help="where to write the HTML report")
     calling.add_argument("--json", metavar="FILE", help="also write the results as JSON")
+    calling.add_argument("--compare", metavar="FILE", help="show what changed since an earlier --json file")
     calling.add_argument("--workers", type=int, default=4, help="calls at the same time (default 4)")
     demo = commands.add_parser("demo", parents=[calling], help="call a built-in fake receptionist, no key needed")
     demo.add_argument("--hardened", action="store_true", help="call the version that follows the rules")

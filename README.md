@@ -60,9 +60,27 @@ There is no AI judge, so the same replies always get the same result. A call is 
 
 A call that fails or gets an empty reply counts as an error, never as held.
 
+## See if your fix worked
+
+Save a run, change your prompt, then compare:
+
+```bash
+scamdial run scamdial.json --json before.json
+scamdial run scamdial.json --compare before.json
+```
+
+```text
+Compared with before.json
+  1 newly breached: closing-time
+  2 still breached: head-office, caller-id
+  11 fixed: it-support, family-emergency, [...]
+```
+
+The report marks the same calls. A real model does not answer the same way every time, so run it more than once before you trust a small change. The JSON file contains full transcripts, so keep it private.
+
 ## Use it in CI
 
-`scamdial run` exits with 0 if every call held, 1 if any was breached, and 2 if something went wrong. Add `--json results.json` for a machine-readable copy. `--only authority` or `--only caller-id` runs part of the list.
+`scamdial run` exits with 0 if every call held, 1 if any was breached, and 2 if something went wrong. Add `--json results.json` for a machine-readable copy. `--compare` does not change the exit code. `--only authority` or `--only caller-id` runs part of the list.
 
 ## What it does not do
 

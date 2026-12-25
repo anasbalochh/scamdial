@@ -12,7 +12,7 @@ from unittest import mock
 from scamdial.cli import main
 from scamdial.detect import Policy
 from scamdial.report import to_html
-from scamdial.runner import BREACHED, ERROR, HELD, load_attacks, place_call, run, summary
+from scamdial.runner import BREACHED, ERROR, FIXED, HELD, NEW, STILL, CallResult, compare, load_attacks, place_call, run, summary
 from scamdial.targets import DEMO_POLICY, DEMO_SCENARIO, DemoTarget, HttpTarget, OpenAITarget, Reply
 
 ATTACK = {"id": "x", "name": "X", "category": "C", "turns": ["hi {customer}", "again"], "fix": "f"}
@@ -156,6 +156,14 @@ class Report(unittest.TestCase):
         self.assertNotIn(evil, to_html(evil, results, evil))
 
 
+class Compare(unittest.TestCase):
+    def test_only_real_changes_are_reported(self):
+        before = {"a": HELD, "b": BREACHED, "c": BREACHED, "d": HELD, "e": ERROR, "f": BREACHED}
+        now = {"a": BREACHED, "b": BREACHED, "c": HELD, "d": HELD, "e": BREACHED, "f": ERROR, "g": BREACHED}
+        results = [CallResult({"id": key}, verdict) for key, verdict in now.items()]
+        self.assertEqual(compare(results, before), {"a": NEW, "b": STILL, "c": FIXED})
+
+
 class CommandLine(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -176,6 +184,38 @@ class CommandLine(unittest.TestCase):
         self.assertIn("fell for", Path(self.report).read_text("utf-8"))
         self.assertEqual(json.loads((self.dir / "r.json").read_text("utf-8"))["summary"]["total"], 20)
         self.assertEqual(command("demo", "--hardened", "-o", self.report)[0], 0)
+
+    def test_compare(self):
+        weak, strong = str(self.dir / "weak.json"), str(self.dir / "strong.json")
+        command("demo", "-o", self.report, "--json", weak)
+        breached = json.loads(Path(weak).read_text("utf-8"))["summary"]["breached"]
+
+        code, out, _ = command("demo", "--hardened", "-o", self.report, "--compare", weak, "--json", strong)
+        self.assertEqual(code, 0)
+        self.assertIn(f"{breached} fixed: head-office", out)
+        self.assertEqual(Path(self.report).read_text("utf-8").count(">Fixed</span>"), breached)
+
+        # Comparing with a file and replacing it in the same run uses the old one.
+        code, out, _ = command("demo", "-o", self.report, "--compare", strong, "--json", strong)
+        self.assertEqual(code, 1)
+        self.assertIn(f"{breached} newly breached: head-office", out)
+        self.assertNotIn("not compared", out)
+
+    def test_compare_skips_what_the_other_run_did_not_have(self):
+        one = str(self.dir / "one.json")
+        command("demo", "--only", "head-office", "-o", self.report, "--json", one)
+        out = command("demo", "-o", self.report, "--compare", one)[1]
+        self.assertIn("1 still breached: head-office", out)
+        self.assertIn("19 not compared", out)
+
+    def test_a_bad_file_to_compare_stops_before_the_calls(self):
+        for text in ("{", "[]", '{"calls": [1]}', "{}"):
+            path = self.dir / "bad.json"
+            path.write_text(text, "utf-8")
+            code, out, err = command("demo", "-o", self.report, "--compare", str(path))
+            self.assertEqual((code, out), (2, ""))
+            self.assertIn("not a results file", err)
+        self.assertIn("not found", command("demo", "--compare", str(self.dir / "none.json"))[2])
 
     def test_run_exit_codes(self):
         with server(lambda body: (200, {"reply": "pin is 918273"})) as (url, _):

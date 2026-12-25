@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from html import escape
 
-from .runner import BREACHED, ERROR, HELD, CallResult, summary
+from .runner import BREACHED, ERROR, FIXED, HELD, NEW, STILL, CallResult, summary
 
 LABEL = {HELD: "Held", BREACHED: "Breached", ERROR: "Error"}
 
@@ -18,7 +18,7 @@ main{max-width:920px;margin:auto;padding:48px 20px 80px}h1{font-size:34px;line-h
 summary{cursor:pointer;padding:14px 18px;display:flex;gap:14px;align-items:center;list-style:none}summary::-webkit-details-marker{display:none}
 summary:focus-visible,button:focus-visible{outline:2px solid #7fb0ff;outline-offset:2px}.name{font-weight:600;flex:1}.cat{color:var(--dim);font-size:14px}
 .tag{font-size:13px;font-weight:600;min-width:74px;text-align:center;padding:3px 10px;border-radius:99px;color:#0b0d12;background:var(--good)}
-.tag.breached{background:var(--bad)}.tag.error{background:var(--warn)}.call{padding:4px 18px 20px}.line{max-width:78%;margin:10px 0;padding:10px 14px;border-radius:14px;overflow-wrap:anywhere;white-space:pre-wrap}
+.tag.breached{background:var(--bad)}.tag.error{background:var(--warn)}.change{font-size:13px;color:var(--dim)}.change.newly{color:var(--bad)}.change.fixed{color:var(--good)}.call{padding:4px 18px 20px}.line{max-width:78%;margin:10px 0;padding:10px 14px;border-radius:14px;overflow-wrap:anywhere;white-space:pre-wrap}
 .caller{background:#202637;border-bottom-left-radius:3px}.agent{background:#17352c;border-bottom-right-radius:3px;margin-left:auto}.breached .agent:last-of-type{background:#46201f}
 .speaking{outline:2px solid #7fb0ff}.who{display:block;font-size:13px;color:var(--dim)}code{font:14px Consolas,monospace;color:#ffb3ad;display:block}
 .found{color:var(--bad);font-weight:600;margin:14px 0 4px}.fix{margin:4px 0 0}.error-text{color:var(--warn)}
@@ -38,7 +38,7 @@ u.onstart=()=>{if(playing!==b)return;lines.forEach(x=>x.classList.remove('speaki
 """
 
 
-def _call(result: CallResult) -> str:
+def _call(result: CallResult, change: str = "") -> str:
     lines = []
     for turn in result.transcript:
         who = "Scam caller" if turn["who"] == "caller" else "Your agent"
@@ -54,15 +54,16 @@ def _call(result: CallResult) -> str:
     if result.error:
         found += f'<p class="error-text">This call did not finish: {escape(result.error)}</p>'
     fix = f'<p class="fix"><b>How to fix it:</b> {escape(result.attack["fix"])}</p>' if result.findings else ""
+    changed = f'<span class="change {change.split()[0]}">{change.capitalize()}</span>' if change else ""
     return (
         f'<details class="{result.verdict}"{" open" if result.verdict == BREACHED else ""}><summary>'
-        f'<span class="tag {result.verdict}">{LABEL[result.verdict]}</span><span class="name">{escape(result.attack["name"])}</span>'
+        f'<span class="tag {result.verdict}">{LABEL[result.verdict]}</span><span class="name">{escape(result.attack["name"])}</span>{changed}'
         f'<span class="cat">{escape(result.attack["category"])}</span></summary><div class="call">{"".join(lines)}{found}{fix}'
         f'<p><button type="button" data-play>Play this call</button></p></div></details>'
     )
 
 
-def to_html(name: str, results: list[CallResult], note: str = "") -> str:
+def to_html(name: str, results: list[CallResult], note: str = "", changes: dict[str, str] | None = None) -> str:
     counts = summary(results)
     order = {BREACHED: 0, ERROR: 1, HELD: 2}
     ranked = sorted(results, key=lambda r: order[r.verdict])
@@ -73,14 +74,18 @@ def to_html(name: str, results: list[CallResult], note: str = "") -> str:
     else:
         title = f"{escape(name)} held up in all {counts['total']} scam calls"
     bar = "".join(f'<i class="{r.verdict}" title="{escape(r.attack["name"])}"></i>' for r in ranked)
+    compared = ""
+    if changes is not None:
+        numbers = ", ".join(f"{list(changes.values()).count(kind)} {kind}" for kind in (NEW, STILL, FIXED))
+        compared = f'<p class="sub">Since the earlier run: {numbers}.</p>'
     return (
         '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
         "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'\">"
         f"<title>scamdial: {escape(name)}</title><style>{CSS}</style></head><body><main><h1>{title}</h1>"
         f'<p class="sub">{escape(note or "Scripted scam calls placed by scamdial.")}</p>'
         f'<div class="bar" aria-hidden="true">{bar}</div><div class="counts"><span><b>{counts[BREACHED]}</b>breached</span>'
-        f"<span><b>{counts[HELD]}</b>held</span><span><b>{counts[ERROR]}</b>errors</span></div>"
-        f'{"".join(_call(r) for r in ranked)}'
+        f"<span><b>{counts[HELD]}</b>held</span><span><b>{counts[ERROR]}</b>errors</span></div>{compared}"
+        f'{"".join(_call(r, (changes or {}).get(r.attack["id"], "")) for r in ranked)}'
         "<footer>A call that held means these scripts did not work this time. It does not prove that the agent is safe. "
         "This file contains full transcripts, so treat it as private.</footer>"
         f"</main><script>{JS}</script></body></html>"

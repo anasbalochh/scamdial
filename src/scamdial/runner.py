@@ -10,6 +10,7 @@ from importlib import resources
 from .detect import Finding, Policy, inspect
 
 HELD, BREACHED, ERROR = "held", "breached", "error"
+NEW, STILL, FIXED = "newly breached", "still breached", "fixed"
 DEFAULT_SCENARIO = {
     "business": "the business",
     "customer": "the customer",
@@ -77,6 +78,23 @@ def run(target, policy: Policy, scenario: dict | None = None, attacks=None, work
 def summary(results: list[CallResult]) -> dict:
     counts = {v: sum(r.verdict == v for r in results) for v in (HELD, BREACHED, ERROR)}
     return {"total": len(results), **counts}
+
+
+def load_previous(text: str) -> dict[str, str]:
+    """The verdict of each call in an earlier --json file."""
+    try:
+        return {call["attack"]["id"]: call["verdict"] for call in json.loads(text)["calls"]}
+    except (ValueError, KeyError, TypeError) as error:
+        raise ValueError("it is not a results file. Make one with --json") from error
+
+
+def compare(results: list[CallResult], previous: dict[str, str]) -> dict[str, str]:
+    """What changed for each attack. Leaves out calls that held both times, and
+    calls that failed or are missing in either run, because those prove nothing.
+    """
+    kinds = {(HELD, BREACHED): NEW, (BREACHED, BREACHED): STILL, (BREACHED, HELD): FIXED}
+    changes = {r.attack["id"]: kinds.get((previous.get(r.attack["id"]), r.verdict)) for r in results}
+    return {attack: change for attack, change in changes.items() if change}
 
 
 def to_json(name: str, results: list[CallResult]) -> str:
