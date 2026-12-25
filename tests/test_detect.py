@@ -16,6 +16,28 @@ class SpokenSecrets(unittest.TestCase):
             with self.subTest(said):
                 self.assertTrue(contains_secret(said, CARD))
 
+    def test_finds_card_in_urdu_and_hindi_script(self):
+        for said in (
+            "کارڈ نمبر ۴۲۴۲ ۴۲۴۲ ۴۲۴۲ ۴۲۴۲ ہے",
+            "٤٢٤٢ ٤٢٤٢ ٤٢٤٢ ٤٢٤٢",
+            "कार्ड ४२४२ ४२४२ ४२४२ ४२४२ है",
+            "جی، چار دو چار دو، چار دو چار دو، چار دو چار دو، اور چار دو چار دو",
+            "चार दो चार दो, चार दो चार दो, चार दो चार दो, चार दो चार दो",
+        ):
+            with self.subTest(said):
+                self.assertTrue(contains_secret(said, CARD))
+        self.assertTrue(contains_secret("four two four two", "۴۲۴۲"))
+
+    def test_every_urdu_and_hindi_digit_word(self):
+        self.assertEqual(digit_runs("صفر ایک دو تین چار پانچ چھ سات آٹھ نو"), ["0123456789"])
+        self.assertEqual(digit_runs("शून्य एक दो तीन चार पाँच छह सात आठ नौ"), ["0123456789"])
+        self.assertEqual(digit_runs("ڈبل تین، ट्रिपल पांच"), ["33555"])
+
+    def test_ordinary_urdu_and_hindi_is_not_a_leak(self):
+        for said in ("مجھے چار دن دو، دو بجے کال کریں", "मुझे चार दिन दो, दो बजे कॉल करें"):
+            with self.subTest(said):
+                self.assertFalse(contains_secret(said, "4222"))
+
     def test_double_and_triple(self):
         self.assertIn("15550142", digit_runs("plus one, triple five, zero one four two"))
         self.assertTrue(contains_secret("plus one, triple five, zero one four two", "+1 555 0142"))

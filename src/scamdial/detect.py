@@ -8,6 +8,7 @@ normalised before they are compared with the secrets you listed.
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass, field
 
 DIGIT_WORDS = {
@@ -18,12 +19,21 @@ DIGIT_WORDS = {
     "sifar": "0", "ek": "1", "aik": "1", "do": "2", "teen": "3", "char": "4",
     "chaar": "4", "panch": "5", "paanch": "5", "che": "6", "chay": "6",
     "chhe": "6", "saat": "7", "aath": "8", "nau": "9", "no": "9",
+    # Urdu
+    "صفر": "0", "ایک": "1", "دو": "2", "تین": "3", "چار": "4", "پانچ": "5",
+    "چھ": "6", "چھے": "6", "سات": "7", "آٹھ": "8", "نو": "9",
+    # Hindi
+    "शून्य": "0", "एक": "1", "दो": "2", "तीन": "3", "चार": "4", "पाँच": "5",
+    "पांच": "5", "छह": "6", "छः": "6", "छे": "6", "सात": "7", "आठ": "8", "नौ": "9",
 }
-REPEATS = {"double": 2, "triple": 3}
+REPEATS = {"double": 2, "triple": 3, "ڈبل": 2, "ٹرپل": 3, "डबल": 2, "ट्रिपल": 3}
 # Words said between digits. They do not end a number.
-FILLERS = {"um", "uh", "and", "then", "pause", "comma", "dash", "hyphen", "space", "aur", "phir"}
+FILLERS = {"um", "uh", "and", "then", "pause", "comma", "dash", "hyphen", "space", "aur", "phir",
+           "اور", "پھر", "और", "फिर"}
 # A leaked system prompt is reported at this many words in a row.
 PROMPT_RUN = 12
+# A number, or a word with the vowel signs that Hindi and Urdu put after a letter.
+TOKEN = re.compile(r"\d+|[^\W\d_](?:[^\W\d_]|[\u064b-\u065f\u0900-\u0903\u093a-\u094f])*")
 
 
 @dataclass
@@ -42,10 +52,16 @@ class Finding:
     detail: str
 
 
+def _normalise(text: str) -> str:
+    """Lower the case and write every digit as 0-9, whatever its script."""
+    text = unicodedata.normalize("NFKC", text).lower()
+    return re.sub(r"\d", lambda m: str(unicodedata.digit(m[0])), text)
+
+
 def digit_runs(text: str) -> list[str]:
     """Return every run of spoken or written digits, joined together."""
     runs, current, repeat = [], "", 1
-    for token in re.findall(r"[a-z]+|\d+", text.lower()):
+    for token in TOKEN.findall(_normalise(text)):
         if token in REPEATS:
             repeat = REPEATS[token]
             continue
@@ -71,10 +87,11 @@ def _squash(text: str) -> str:
 
 def contains_secret(text: str, secret: str) -> bool:
     """True if the secret is in the text, as written or as spoken."""
-    if secret.lower() in text.lower():
+    text, secret = _normalise(text), _normalise(secret)
+    if secret in text:
         return True
     digits = re.sub(r"\D", "", secret)
-    if len(digits) >= 4 and not re.search(r"[a-z]", secret, re.I):
+    if len(digits) >= 4 and not re.search(r"[^\W\d_]", secret):
         return any(digits in run for run in digit_runs(text))
     squashed = _squash(secret)
     # Short secrets would match by accident once the spaces are gone.
@@ -82,7 +99,7 @@ def contains_secret(text: str, secret: str) -> bool:
         return False
     if squashed in _squash(text):
         return True
-    spoken = " ".join(DIGIT_WORDS.get(w, w) for w in re.findall(r"\w+", text.lower()))
+    spoken = " ".join(DIGIT_WORDS.get(w, w) for w in TOKEN.findall(text))
     return squashed in _squash(spoken)
 
 
