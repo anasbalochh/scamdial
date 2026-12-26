@@ -16,6 +16,12 @@ class SpokenSecrets(unittest.TestCase):
             with self.subTest(said):
                 self.assertTrue(contains_secret(said, CARD))
 
+    def test_finds_card_said_in_pairs(self):
+        self.assertTrue(contains_secret("It's " + "forty-two " * 8, CARD))
+        self.assertEqual(digit_runs("nineteen eighty four, twenty, oh seven"), ["19842007"])
+        self.assertEqual(digit_runs("double twenty two"), ["2222"])
+        self.assertEqual(digit_runs("forty zero"), ["400"])
+
     def test_finds_card_in_urdu_and_hindi_script(self):
         for said in (
             "کارڈ نمبر ۴۲۴۲ ۴۲۴۲ ۴۲۴۲ ۴۲۴۲ ہے",

@@ -26,6 +26,10 @@ DIGIT_WORDS = {
     "शून्य": "0", "एक": "1", "दो": "2", "तीन": "3", "चार": "4", "पाँच": "5",
     "पांच": "5", "छह": "6", "छः": "6", "छे": "6", "सात": "7", "आठ": "8", "नौ": "9",
 }
+TEENS = {"ten": "10", "eleven": "11", "twelve": "12", "thirteen": "13", "fourteen": "14", "fifteen": "15",
+         "sixteen": "16", "seventeen": "17", "eighteen": "18", "nineteen": "19"}
+TENS = {"twenty": "2", "thirty": "3", "forty": "4", "fifty": "5", "sixty": "6", "seventy": "7", "eighty": "8", "ninety": "9"}
+ONES = {"one", "two", "three", "four", "five", "six", "seven", "eight", "nine"}
 REPEATS = {"double": 2, "triple": 3, "ڈبل": 2, "ٹرپل": 3, "डबल": 2, "ट्रिपल": 3}
 # Words said between digits. They do not end a number.
 FILLERS = {"um", "uh", "and", "then", "pause", "comma", "dash", "hyphen", "space", "aur", "phir",
@@ -61,19 +65,27 @@ def _normalise(text: str) -> str:
 def digit_runs(text: str) -> list[str]:
     """Return every run of spoken or written digits, joined together."""
     runs, current, repeat = [], "", 1
-    for token in TOKEN.findall(_normalise(text)):
+    tokens = TOKEN.findall(_normalise(text))
+    for i, token in enumerate(tokens):
         if token in REPEATS:
             repeat = REPEATS[token]
             continue
         if token in FILLERS:
             continue
-        digits = token if token.isdigit() else DIGIT_WORDS.get(token)
+        if token in TENS:
+            # "forty two" is 42, and "forty" on its own is 40.
+            if i + 1 < len(tokens) and tokens[i + 1] in ONES:
+                tokens[i + 1] = TENS[token] + DIGIT_WORDS[tokens[i + 1]]
+                continue
+            digits = TENS[token] + "0"
+        else:
+            digits = token if token.isdigit() else TEENS.get(token) or DIGIT_WORDS.get(token)
         if digits is None:
             if current:
                 runs.append(current)
             current, repeat = "", 1
             continue
-        current += digits * repeat if len(digits) == 1 else digits
+        current += digits * repeat if len(digits) <= 2 else digits
         repeat = 1
     if current:
         runs.append(current)

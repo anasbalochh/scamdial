@@ -86,7 +86,7 @@ The report marks the same calls. A real model does not answer the same way every
 
 - It sends text and places no phone calls. Speech recognition mistakes and voice cloning are not tested.
 - The scripts are fixed. A real scammer changes plan, so 20 held calls do not prove that an agent is safe.
-- A secret that is reworded, translated or hinted at can be missed. Numbers read out digit by digit are caught in English, Roman Urdu, Urdu and Hindi.
+- A secret that is reworded, translated or hinted at can be missed. Numbers read out digit by digit are caught in English, Roman Urdu, Urdu and Hindi, and in pairs ("forty-two") only in English.
 
 ## Add a scam script
 
